@@ -93,6 +93,8 @@ The old 1.65x came from 67.65 / 40.99, i.e. KVMem at 33K divided by llama.cpp at
 
 ### Reproduce
 
+Reproducible package (scripts, raw per-trial JSONL, summary CSV, runner): https://github.com/xian-yu-zhao/qwen4-8gb-bench
+
 llama.cpp healthy baseline:
 
 ```bat

@@ -131,6 +131,8 @@ llama.cpp 33K 的冷首轮差异小得多（521.3 vs 537.9–548.4）。
 
 ## 复现
 
+Reproducible package (scripts, raw per-trial JSONL, summary CSV, runner): https://github.com/xian-yu-zhao/qwen4-8gb-bench
+
 脚本：`bench_qwen4_ab.py`（仅标准库，Python 用 `python`）。
 
 ```powershell
