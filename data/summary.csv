@@ -1,0 +1,7 @@
+file,engine,label,task,context,n,prompt_tokens_mean,prefill_tps_mean,prefill_tps_sd,prefill_tps_min,prefill_tps_max,decode_tps_mean,decode_tps_sd,decode_tps_min,decode_tps_max,vram_peak_mib_mean,vram_peak_mib_max,mtp_accept_pct_mean
+qwen4_ab_kvmem.jsonl,kvmem,KVMem v0.20.poly2 Context262144 Budget16384 HostMiB12288 MtpDrafts3,count,33K,5,33037,1643.4,314.92,1080.1,1788.23,113.26,11.13,93.7,121.0,7563.6,7704.0,93.7
+qwen4_ab_kvmem_231k.jsonl,kvmem,KVMem MTP3 231K,count,231K,1,229255,1280.96,0.0,1280.96,1280.96,87.5,0.0,87.5,87.5,7435.0,7435.0,93.5
+qwen4_ab_kvmem_code.jsonl,kvmem,KVMem MTP3 code-task,code,33K,2,33047,1402.28,453.22,1081.8,1722.75,86.0,17.11,73.9,98.1,7490.0,7551.0,85.3
+qwen4_ab_kvmem_nomtp.jsonl,kvmem,KVMem v0.20.poly2 Context262144 Budget16384 HostMiB12288 MtpDrafts0,count,33K,3,33037,1541.21,375.54,1108.72,1784.72,64.53,5.4,58.3,67.7,7455.0,7580.0,
+qwen4_ab_llamacpp.jsonl,llamacpp,llamacpp -c131072 ncmoe40 q8KV-in-VRAM,count,33K,3,33039,535.88,13.65,521.33,548.41,31.78,0.56,31.42,32.42,5744.67,5804.0,
+qwen4_ab_llamacpp_short.jsonl,llamacpp,llamacpp -c131072 ncmoe40 q8KV-in-VRAM short-context,count,short,3,68,65.29,3.81,60.93,68.01,40.99,0.38,40.6,41.37,5720.33,5729.0,

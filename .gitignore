@@ -1,0 +1,7 @@
+# Local review-only files (not part of the public artifact)
+drafts/
+PUBLISH_CHECKLIST.md
+
+# Reruns and logs produced by run_all.ps1
+data/rerun/
+logs/
