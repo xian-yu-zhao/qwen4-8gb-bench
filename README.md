@@ -5,6 +5,7 @@ A reproducible, controlled benchmark of **llama.cpp** and **KVMem / PolyStrata**
 - Upstream issue: https://github.com/kvmem/kvmem/issues/509
 - Detailed English report: [REPORT.md](REPORT.md)
 - 中文详细报告: [REPORT.zh-CN.md](REPORT.zh-CN.md)
+- Budget-recall follow-up (4 scattered code details at KVMem Budget 16384 vs 32768 vs full KV, 32K/96K): [budget-recall/README.md](budget-recall/README.md)
 - Post drafts for sharing: [drafts/](drafts/)
 
 ## Headline results (steady state)
@@ -99,6 +100,7 @@ KVMem needs `-Gpu <UUID>` (get it with `nvidia-smi --query-gpu=uuid --format=csv
 | `data/summary.csv` | Group summary, all trials |
 | `data/summary_steady.csv` | Group summary, KVMem cold first trial excluded |
 | `REPORT.md` / `REPORT.zh-CN.md` | Full English / Chinese report |
+| `budget-recall/` | Follow-up quality test: 4 code details buried at 10/30/50/70% of a 32K and 96K prompt; scripts, raw JSONL, results |
 | `drafts/` | Draft posts for llama.cpp Discussions, r/LocalLLaMA, HF/Unsloth, Chinese technical forums (not published) |
 | `PUBLISH_CHECKLIST.md` | Pre-publication checks |
 | `LICENSE` | MIT (code) + CC BY 4.0 (data/docs) |

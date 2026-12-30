@@ -5,6 +5,7 @@
 - 上游 issue：https://github.com/kvmem/kvmem/issues/509
 - 英文详细报告：[REPORT.md](REPORT.md)
 - 中文详细报告：[REPORT.zh-CN.md](REPORT.zh-CN.md)
+- 追问实验：16K budget 下 4 处中段代码细节的召回测试（32K/96K × llama.cpp / KVMem 16384 / 32768）：[budget-recall/README.md](budget-recall/README.md)
 - 发帖草稿：[drafts/](drafts/)
 
 ## 主要结果（稳态）
@@ -99,6 +100,7 @@ KVMem 必须传 `-Gpu <UUID>`（用 `nvidia-smi --query-gpu=uuid --format=csv,no
 | `data/summary.csv` | 全部轮次汇总 |
 | `data/summary_steady.csv` | KVMem 排除冷首轮的汇总 |
 | `REPORT.md` / `REPORT.zh-CN.md` | 完整英文 / 中文报告 |
+| `budget-recall/` | 后续质量实验：在 32K / 96K prompt 的 10/30/50/70% 四处埋入代码细节，对比 llama.cpp 全量 KV 与 KVMem Budget 16384 / 32768 |
 | `drafts/` | llama.cpp Discussions、r/LocalLLaMA、HF/Unsloth、中文技术帖草稿（未发布） |
 | `PUBLISH_CHECKLIST.md` | 发布前检查 |
 | `LICENSE` | 代码 MIT + 数据/文档 CC BY 4.0 |
