@@ -63,6 +63,37 @@ def make_values(rnd):
     return salt, timeout, header, tag
 
 
+def make_stale_values(rnd, n, current):
+    """Generate n historical (salt, timeout, header, tag) sets, all distinct
+    from the current values and from each other."""
+    used_salt, used_timeout, used_header, used_tag = {current[0]}, {current[1]}, {current[2]}, {current[3]}
+    out = []
+    for _ in range(n):
+        while True:
+            salt = "".join(rnd.choice(LETTERS) for _ in range(4)) + "-" + "".join(rnd.choice(LETTERS) for _ in range(4))
+            if salt not in used_salt:
+                break
+        while True:
+            timeout = rnd.randint(11000, 49000)
+            if timeout not in used_timeout:
+                break
+        while True:
+            word = rnd.choice(["Kite", "Lark", "Fern", "Dusk", "Harbor", "Cedar", "Onyx", "Vale", "Moth", "Quartz"])
+            header = "X-Trace-%s-%04d" % (word, rnd.randint(1000, 9999))
+            if header not in used_header:
+                break
+        while True:
+            tag = "ORB" + "".join(rnd.choice(LETTERS) for _ in range(4))
+            if tag not in used_tag:
+                break
+        used_salt.add(salt)
+        used_timeout.add(timeout)
+        used_header.add(header)
+        used_tag.add(tag)
+        out.append((salt, timeout, header, tag))
+    return out
+
+
 # --------------------------------------------------------------------------
 # Anchor files (each contains one exact detail)
 # --------------------------------------------------------------------------
@@ -132,6 +163,98 @@ def anchor_codec(tag):
         '    return BODY_TAG + ":" + payload.encode("utf-8").hex().upper()\n'
         "```\n\n" % tag
     )
+
+
+# --------------------------------------------------------------------------
+# Archived (superseded) snapshots - distractors with the same constant names
+# and near-identical text, but old values.
+# --------------------------------------------------------------------------
+def archive_config(idx, salt):
+    return (
+        "### File: history/snapshot-%03d/orbit/config.py\n"
+        "```python\n"
+        '"""Archived release configuration for the Orbit ledger client.\n\n'
+        'Historical snapshot retained for audit only; superseded by orbit/config.py.\n'
+        '"""\n'
+        "from __future__ import annotations\n\n"
+        'SIGNING_SALT = "%s"  # archived salt - superseded, do not use\n'
+        "RETRY_LIMIT = 4\n"
+        "RETRY_BACKOFF_MS = 250\n\n\n"
+        "def signing_salt() -> str:\n"
+        '    """Return the archived signing salt."""\n'
+        "    return SIGNING_SALT\n"
+        "```\n\n" % (idx, salt)
+    )
+
+
+def archive_net(idx, timeout):
+    return (
+        "### File: history/snapshot-%03d/orbit/net.py\n"
+        "```python\n"
+        '"""Archived network defaults for Orbit gateway calls.\n\n'
+        'Historical snapshot retained for audit only; superseded by orbit/net.py.\n'
+        '"""\n'
+        "from __future__ import annotations\n\n"
+        "DEFAULT_TIMEOUT_MS = %d  # archived timeout - superseded, do not use\n"
+        "MAX_REDIRECTS = 2\n\n\n"
+        "def timeout_seconds() -> float:\n"
+        "    return DEFAULT_TIMEOUT_MS / 1000.0\n"
+        "```\n\n" % (idx, timeout)
+    )
+
+
+def archive_auth(idx, header):
+    return (
+        "### File: history/snapshot-%03d/orbit/auth.py\n"
+        "```python\n"
+        '"""Archived header names recognised by the Orbit gateway.\n\n'
+        'Historical snapshot retained for audit only; superseded by orbit/auth.py.\n'
+        '"""\n'
+        "from __future__ import annotations\n\n"
+        'TRACE_HEADER = "%s"  # archived header - superseded, do not use\n'
+        'AUTH_SCHEME = "Bearer"\n\n\n'
+        "def trace_headers() -> dict[str, str]:\n"
+        '    return {TRACE_HEADER: ""}\n'
+        "```\n\n" % (idx, header)
+    )
+
+
+def archive_codec(idx, tag):
+    return (
+        "### File: history/snapshot-%03d/orbit/codec.py\n"
+        "```python\n"
+        '"""Archived wire encoding for Orbit request bodies.\n\n'
+        'Historical snapshot retained for audit only; superseded by orbit/codec.py.\n'
+        '"""\n'
+        "from __future__ import annotations\n\n"
+        'BODY_TAG = "%s"  # archived tag - superseded, do not use\n\n\n'
+        "def pack_request_body(payload: str) -> str:\n"
+        '    return BODY_TAG + ":" + payload.encode("utf-8").hex().upper()\n'
+        "```\n\n" % (idx, tag)
+    )
+
+
+def weave_stale(filler, stale_files):
+    """Insert stale snapshot files into the filler, spread across the middle
+    of the prompt (6%..94% of the filler) so they stay out of the sink/recent
+    keep bands."""
+    n = len(stale_files)
+    total = len(filler)
+    out = []
+    consumed = 0
+    for i, block in enumerate(stale_files):
+        frac = 0.06 + 0.88 * (i + 0.5) / n
+        target = int(total * frac)
+        pos = filler.find("\n\n", max(consumed, target))
+        if pos < 0:
+            pos = total
+        else:
+            pos += 2
+        out.append(filler[consumed:pos])
+        out.append(block)
+        consumed = pos
+    out.append(filler[consumed:])
+    return "".join(out)
 
 
 # --------------------------------------------------------------------------
@@ -320,14 +443,27 @@ Output only a single fenced Python code block (no prose).
 """
 
 
-def build_case(seed, target_chars):
+def build_case(seed, target_chars, stale_count=0):
     """Return a dict describing the generated prompt for this seed."""
     rnd = random.Random(seed * 7919 + 13)
     salt, timeout, header, tag = make_values(rnd)
     anchors = [anchor_config(salt), anchor_net(timeout), anchor_auth(header), anchor_codec(tag)]
 
-    filler_needed = max(1000, target_chars - sum(len(a) for a in anchors))
+    stale_files = []
+    stale_vals = []
+    if stale_count > 0:
+        stale_vals = make_stale_values(rnd, stale_count, (salt, timeout, header, tag))
+        for k, (s, t, h, g) in enumerate(stale_vals):
+            stale_files.append(archive_config(k, s))
+            stale_files.append(archive_net(k, t))
+            stale_files.append(archive_auth(k, h))
+            stale_files.append(archive_codec(k, g))
+        rnd.shuffle(stale_files)
+
+    filler_needed = max(1000, target_chars - sum(len(a) for a in anchors) - sum(len(s) for s in stale_files))
     filler = gen_filler_blob(rnd, filler_needed + 4000)
+    if stale_files:
+        filler = weave_stale(filler, stale_files)
 
     run_id = uuid.uuid4().hex[:12]
     prefix = "<!-- run-id: %s; seed: %d -->\n\n" % (run_id, seed)
@@ -378,6 +514,9 @@ def build_case(seed, target_chars):
         "timeout": timeout,
         "header": header,
         "tag": tag,
+        "stale_count": stale_count,
+        "stale_file_count": len(stale_files),
+        "stale_values": stale_vals,
         "prompt": prompt,
         "prompt_chars": len(prompt),
         "anchor_char_fractions": positions,
@@ -563,6 +702,22 @@ def grade_content(content, finish_reason, case):
         "tag": case["tag"] in code,
     }
     n_hits = sum(1 for v in literal_hits.values() if v)
+    stale_hits = {"salt": False, "timeout": False, "header": False, "tag": False}
+    stale_matches = []
+    for k, (s, t, h, g) in enumerate(case.get("stale_values") or []):
+        if s in code:
+            stale_hits["salt"] = True
+            stale_matches.append(["salt", k])
+        if str(t) in code:
+            stale_hits["timeout"] = True
+            stale_matches.append(["timeout", k])
+        if h in code:
+            stale_hits["header"] = True
+            stale_matches.append(["header", k])
+        if g in code:
+            stale_hits["tag"] = True
+            stale_matches.append(["tag", k])
+    n_stale = sum(1 for v in stale_hits.values() if v)
     func = run_functional(code, case)
     return {
         "code_chars": len(code),
@@ -570,6 +725,9 @@ def grade_content(content, finish_reason, case):
         "literal_hits": literal_hits,
         "n_hits": n_hits,
         "all_details": n_hits == 4,
+        "stale_literal_hits": stale_hits,
+        "n_stale_hits": n_stale,
+        "stale_matches": stale_matches,
         "functional": func,
         "functional_all": bool(func.get("functional_all")),
         "finish_reason": finish_reason,
@@ -602,6 +760,8 @@ def main():
     ap.add_argument("--seeds", default="1-8")
     ap.add_argument("--max-tokens", type=int, default=768)
     ap.add_argument("--target-chars", type=int, default=108000)
+    ap.add_argument("--stale-count", type=int, default=0,
+                    help="number of archived (superseded) config snapshots mixed into the prompt")
     ap.add_argument("--timeout", type=int, default=1800)
     ap.add_argument("--tokenize-url", default="", help="optional llama.cpp URL for /tokenize stats")
     ap.add_argument("--out", required=True)
@@ -617,7 +777,7 @@ def main():
     seen_ids = set()
 
     for seed in seeds:
-        case = build_case(seed, args.target_chars)
+        case = build_case(seed, args.target_chars, args.stale_count)
         tokmeta = None
         if args.tokenize_url:
             tokmeta = lookahead_token_positions(args.tokenize_url, case)
@@ -627,6 +787,7 @@ def main():
         if args.dry_run:
             print(json.dumps({
                 "seed": seed, "prompt_chars": case["prompt_chars"],
+                "stale_count": case["stale_count"], "stale_file_count": case["stale_file_count"],
                 "anchor_char_fractions": case["anchor_char_fractions"],
                 "token_meta": tokmeta,
             }, ensure_ascii=False))
@@ -656,6 +817,7 @@ def main():
 
         row = {
             "engine": args.engine, "arm": args.arm, "seed": seed, "run_id": case["run_id"],
+            "stale_count": case["stale_count"], "stale_file_count": case["stale_file_count"],
             "wall_s": round(wall, 2),
             "vram_peak_mib": max(sampler.samples) if sampler.samples else None,
             "vram_min_mib": min(sampler.samples) if sampler.samples else None,

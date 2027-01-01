@@ -200,6 +200,8 @@ python summarize_budget_recall.py --data-dir data
 | `budget_recall_bench.py` | Prompt generator + HTTP client + literal/functional grader (Python stdlib only) |
 | `summarize_budget_recall.py` | Aggregates JSONL into `data/summary.csv` and prints a table |
 | `run_budget_recall.ps1` | Orchestrates the three 32K arms (ports 8081–8085 must be free) |
+| `run_distractor_recall.ps1` | Distractor variant runner: loops stale-count N over llama.cpp full KV and/or KVMem Budget 16384 |
+| `summarize_distractor.py` | Aggregates `data/distractor/*.jsonl` by stale-count × engine (add `--detail` for non-perfect rows) |
 | `data/llamacpp_fullkv.jsonl` | llama.cpp full KV, 32K tier, seeds 1–8 |
 | `data/kvmem_b16384.jsonl` | KVMem Budget 16384, 32K tier, seeds 1–8 |
 | `data/kvmem_b32768.jsonl` | KVMem Budget 32768, 32K tier, seeds 1–8 |
@@ -207,6 +209,7 @@ python summarize_budget_recall.py --data-dir data
 | `data/kvmem_b16384_96k.jsonl` | KVMem Budget 16384, 96K tier, seeds 1–4 |
 | `data/kvmem_b32768_96k.jsonl` | KVMem Budget 32768, 96K tier, seeds 1–4 |
 | `data/summary.csv` | One-row-per-arm summary |
+| `data/distractor/` | Distractor sweep raw JSONL + logs (`N=32..224`) |
 
 Raw JSONL rows include the full response content, extracted code, expected
 values, literal hits, functional-check results, engine timings and (for KVMem)
@@ -226,3 +229,78 @@ the `/metrics` request record. Logs are in `data/logs/`.
 Budget 32768）全部 100% 命中并全部通过功能测试**。在这道「查询里点明了常量名和文件」
 的题目上，16K budget 没有出现中段细节遗忘。注意这是 well-cued 检索任务、n 较小，
 不代表所有编码任务都不会丢细节；详见上面 Caveats。
+
+## Distractor variant: archived config versions (`--stale-count`)
+
+Motivation: a reply on llama.cpp Discussion #36221 (temurkhan13) suggested
+testing with an older version of the same config elsewhere in the repo — two
+different timeout values, with only one still in use — to check whether the
+model follows the right reference even when it finds both. This variant adds
+that as a controlled stressor on the retrieval side.
+
+How it works (`--stale-count N`, default 0 = original prompt):
+
+- N archived snapshots are generated under `history/snapshot-NNN/orbit/`
+  (`config.py`, `net.py`, `auth.py`, `codec.py`). They carry the same constant
+  names (`SIGNING_SALT`, `DEFAULT_TIMEOUT_MS`, `TRACE_HEADER`, `BODY_TAG`) and
+  near-identical text, but distinct old values and "archived / superseded"
+  wording. The current anchors (`orbit/*.py`) keep their exact original text
+  and stay at 10/30/50/70%.
+- The instruction is unchanged: it still names the four constants and the four
+  current file paths (`orbit/config.py`, ...).
+- Each snapshot is ~1.6K chars ≈ 13 blocks of 32 tokens. At Budget 16384, after
+  the 1024 sink + 1024 recent tokens, 448 blocks are left for the query scorer.
+  N=224 packs 896 stale files (877 of them fit in the 369K-char prompt) —
+  roughly 2,900 config-family blocks in a ~101.6K-token prompt, far more than
+  448 selectable slots.
+- The grader additionally reports `stale_literal_hits` / `stale_matches`, so a
+  model answering with an old value is distinguishable from a random miss.
+
+Results (96K tier, seeds 1–2 unless noted; llama.cpp full KV vs KVMem Budget
+16384):
+
+| stale N | KVMem B=16384 (literal / functional) | llama.cpp full KV |
+|---:|---|---|
+| 0 (original 96K tier, seeds 1–4) | 4/4 | 4/4 |
+| 32 (seed 1 only) | 1/1 | not run |
+| 48 | 2/2 | not run |
+| 64 | 2/2 | not run |
+| 96 | 2/2 | not run |
+| 128 | 2/2 | 2/2 |
+| 160 | 2/2 | not run |
+| 192 | 2/2 | not run |
+| 224 | 2/2 | 2/2 |
+
+- Every run scored 4/4 literal hits and `functional_all=true`; no run contained
+  any stale value (`n_stale_hits=0` in all 19 distractor runs).
+- No divergence between the two engines was found. KVMem Budget 16384 still
+  retrieved the current values with 224 archived versions (~2,900 similar
+  config blocks) competing for 448 selectable slots, and never picked a stale
+  version. KVMem recall time stayed ~395–453 ms.
+- Why: the retrieval query is the last `role=user` message, which names
+  `orbit/config.py` etc. directly; the current anchor pages evidently remain
+  inside the top-448 of the page-softmax ranking. Per-block scores were not
+  instrumented, so this is an interpretation of the result, not a direct
+  observation.
+- Practical caveats: within a fixed 96K-token prompt, N≈224 is the ceiling
+  (beyond that the archive files displace nearly all filler and the prompt
+  token count grows past 100K). The archived wording ("archived - superseded,
+  do not use") differs from the current files' "current release" wording; a
+  same-wording variant (old versions that also call themselves authoritative)
+  was not tested. Lower budgets (e.g. 4096) would shrink the 448-slot window
+  and could reach crowding at much smaller N; that was not run either.
+
+Reproduce:
+
+```powershell
+# KVMem only, N sweep
+.\run_distractor_recall.ps1 -Model "D:\models\qwen4-35b-a3b\Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf" `
+    -Gpu "<uuid>" -LlamaServer "D:\llama\llama-server.exe" `
+    -KvMemStart "D:\KVMem\kvmem-v0.20.poly2\scripts\windows\start-backend.ps1" `
+    -Python "D:\py\python.exe" -StaleCounts 48,64,96,128 -Seeds 2 -SkipLlamaCpp
+# llama.cpp full-KV control at selected N
+.\run_distractor_recall.ps1 (same args) -StaleCounts 128,224 -Seeds 2 -SkipKvMem
+python summarize_distractor.py --detail
+```
+
+Raw JSONL: `data/distractor/*.jsonl`; logs: `data/distractor/logs/`.
